@@ -1,3 +1,4 @@
+#include "HistoryFixtures.h"
 #include "app/Game.h"
 #include "cli/Cli.h"
 #include "core/AI.h"
@@ -1097,7 +1098,7 @@ void testSaveRoundTrip() {
     CHECK(human.ok() && human.record && human.record->dieRoll == humanRoll);
 }
 
-const std::string savedHeader = "EINSTEIN 2\nturn R\nred H\nblue C\ndieRoll 4\n";
+const std::string savedHeader = "EINSTEIN 3\npositions 1\nturn R\nred H\nblue C\ndieRoll 4\n";
 const std::string savedBoard =
     ". . . . .\n"
     ". . . . .\n"
@@ -1107,7 +1108,7 @@ const std::string savedBoard =
 
 void testAutomaticRollSequence() {
     TestSlot slot;
-    slot.put(savedHeader + savedBoard);
+    slot.put(fixtures::redNearGoal());
     Game game(42);
     // 从已知存档开始，跳过随机布阵。对照组只在应当换手时取一次点数。
     std::mt19937 reference(42);
@@ -1135,7 +1136,7 @@ void testAutomaticRollSequence() {
 void testPlayerSaves() {
     TestSlot slot;
     Game game(13);
-    slot.put("EINSTEIN 2 turn R red C blue H dieRoll 4 " + savedBoard);
+    slot.put(fixtures::redNearGoal("CH"));
     for (auto level : {Difficulty::Easy, Difficulty::Normal, Difficulty::Hard}) {
         game.setDifficulty(level);
         CHECK(game.loadFrom(slot.path) == save::Error::None);
@@ -1153,7 +1154,7 @@ void testPlayerSaves() {
         CHECK(loaded.loadFrom(slot.path) == save::Error::None);
         checkSameState(game.state(), loaded.state());
     }
-    slot.put("EINSTEIN 2 turn R red C blue H dieRoll 4 " + savedBoard);
+    slot.put(fixtures::redNearGoal("CH"));
     CHECK(game.loadFrom(slot.path) == save::Error::None);
     CHECK(game.state().players.red == Controller::Computer);
     CHECK(game.state().players.blue == Controller::Human);
@@ -1162,7 +1163,7 @@ void testPlayerSaves() {
 
 void testSavedWinningTurn() {
     TestSlot slot;
-    slot.put(savedHeader + savedBoard);
+    slot.put(fixtures::redNearGoal());
     Game game(7);
     CHECK(game.loadFrom(slot.path) == save::Error::None);
     CHECK(game.state().board.at({2, 3}) == Piece{Side::Blue, 3});
@@ -1175,6 +1176,58 @@ void testSavedWinningTurn() {
     CHECK(game.saveTo(slot.path) == save::Error::NoActiveGame);
     CHECK(game.loadFrom(slot.path) == save::Error::None);
     CHECK(game.state().dieRoll == 4 && game.phase() == GamePhase::Playing);
+}
+
+void testHistory() {
+    TestSlot slot;
+    Game game(7);
+    const auto valid = fixtures::redNearGoal();
+    slot.put(valid);
+    CHECK(game.loadFrom(slot.path) == save::Error::None);
+    CHECK(!game.playHuman({{4,4},{3,3}}).ok());
+    CHECK(game.pause());
+    const auto before = game.state();
+    auto reject = [&](std::string text, const std::string& key, const std::string& replacement) {
+        text.replace(text.find(key), key.size(), replacement);
+        slot.put(text);
+        CHECK(game.loadFrom(slot.path) != save::Error::None);
+        CHECK(game.phase() == GamePhase::Paused);
+        checkSameState(before, game.state());
+    };
+    auto opening = fixtures::history("123456", "123456", "HC", 1, {});
+    reject(opening, "turn R", "turn B");
+    reject(opening, "R3 . .", ". R3 .");
+    reject(valid, "positions 17", "positions 0");
+    reject(valid, "positions 17", "positions 82");
+    reject(valid, "positions 17", "positions 16");
+    reject(valid, "positions 17", "positions 18");
+    reject(valid, "turn B", "turn R");
+    reject(valid, "dieRoll 1", "dieRoll 2");
+    reject(valid, "B3 . . .\n. . . R3", ". B3 . .\n. . . R3");
+    reject(valid, "dieRoll 3", "dieRoll 6");
+    reject(valid, "turn B\nred H", "turn B\nred C");
+    reject(valid, "R1 R3 . . .", "R1 . R3 . .");
+    reject(valid, "R1 R3 . . .", "R1 . . . .");
+    reject(opening, "positions 1", "positions 2");
+    auto repeatedBoard = opening.substr(opening.find("turn R"));
+    repeatedBoard.replace(0, 6, "turn B");
+    auto duplicate = opening + repeatedBoard;
+    reject(duplicate, "positions 1", "positions 2");
+    CHECK(game.resume());
+    CHECK(game.playHuman({{4,4},{5,4}}).ok());
+    CHECK(game.saveTo(slot.path) == save::Error::None);
+    GameState current;
+    save::History prior;
+    CHECK(save::read(slot.path, current, prior) == save::Error::None);
+    CHECK(prior.size() == 17);
+    checkSameState(prior.back(), before);
+    checkSameState(current, game.state());
+    prior[5].turn = Side::Red;
+    CHECK(save::write(slot.path, current, prior) == save::Error::InvalidState);
+    CHECK(game.startNewGame({}));
+    CHECK(game.saveTo(slot.path) == save::Error::None);
+    CHECK(save::read(slot.path, current, prior) == save::Error::None);
+    CHECK(prior.empty());
 }
 
 void testBadSaves() {
@@ -1200,14 +1253,14 @@ void testBadSaves() {
     std::filesystem::remove(oldPath);
     reject("EINSTEIN 1 turn R human B dieRoll 4 " + savedBoard, save::Error::UnsupportedVersion);
     reject("", save::Error::InvalidFormat);
-    reject("EINSTEIN 3\n", save::Error::UnsupportedVersion);
-    reject("EINSTEIN 2 turn R red X blue H dieRoll 4 " + savedBoard, save::Error::InvalidFormat);
-    reject("EINSTEIN 2 turn R red C blue X dieRoll 4 " + savedBoard, save::Error::InvalidFormat);
-    reject("EINSTEIN 2 turn G red C blue H dieRoll 2 " + savedBoard, save::Error::InvalidFormat);
-    reject("EINSTEIN 2 turn B red C blue H " + savedBoard, save::Error::InvalidFormat);
-    reject("EINSTEIN 2 turn B red C blue H dieRoll - " + savedBoard, save::Error::InvalidState);
-    reject("EINSTEIN 2 turn B red C blue H dieRoll 0 " + savedBoard, save::Error::InvalidState);
-    reject("EINSTEIN 2 turn B red C blue H dieRoll 7 " + savedBoard, save::Error::InvalidState);
+    reject("EINSTEIN 2\nturn R red H blue C dieRoll 4\n" + savedBoard, save::Error::UnsupportedVersion);
+    reject("EINSTEIN 3 positions 1 turn R red X blue H dieRoll 4 " + savedBoard, save::Error::InvalidFormat);
+    reject("EINSTEIN 3 positions 1 turn R red C blue X dieRoll 4 " + savedBoard, save::Error::InvalidFormat);
+    reject("EINSTEIN 3 positions 1 turn G red C blue H dieRoll 2 " + savedBoard, save::Error::InvalidFormat);
+    reject("EINSTEIN 3 positions 1 turn B red C blue H " + savedBoard, save::Error::InvalidFormat);
+    reject("EINSTEIN 3 positions 1 turn B red C blue H dieRoll - " + savedBoard, save::Error::InvalidState);
+    reject("EINSTEIN 3 positions 1 turn B red C blue H dieRoll 0 " + savedBoard, save::Error::InvalidState);
+    reject("EINSTEIN 3 positions 1 turn B red C blue H dieRoll 7 " + savedBoard, save::Error::InvalidState);
     reject(savedHeader + "R1 .", save::Error::InvalidFormat);
     reject(savedHeader + savedBoard + "extra", save::Error::InvalidFormat);
     reject(savedHeader + "X4" + savedBoard.substr(1), save::Error::InvalidFormat);
@@ -1253,7 +1306,7 @@ void testCliMenu() {
     Game game(1);
     TestSlot slot;
     const auto text = runCli(game, slot, "10\n1 abc\n2\n3\n4\n5\n6\n");
-    CHECK(text.find("请输入 1 到 8") != std::string::npos);
+    CHECK(text.find("请输入 1 到 9") != std::string::npos);
     CHECK(game.difficulty() == Difficulty::Hard);
     runCli(game, slot, "8\n1\n6\n");
     CHECK(game.difficulty() == Difficulty::Easy);
@@ -1297,10 +1350,11 @@ void testCliMenu() {
 
 void testCliInvalidInput() {
     TestSlot slot;
-    slot.put(savedHeader + savedBoard);
+    slot.put(fixtures::redNearGoal());
     Game game(4);
     GameState before;
-    CHECK(save::read(slot.path, before) == save::Error::None);
+    save::History prior;
+    CHECK(save::read(slot.path, before, prior) == save::Error::None);
     for (const std::string line : {"", "4 4 5", "4 4 5 5 0", "x 4 5 5",
                                    "4 4 5 5.0", "4+4 5 5", "4444444444444 4 5 5"}) {
         const auto text = runCli(game, slot, "4\n1\n" + line + "\nm\n6\n");
@@ -1443,17 +1497,24 @@ void testCliPauseInSearch() {
 
 void testCliFinish() {
     TestSlot slot;
-    slot.put(savedHeader + savedBoard);
+    slot.put(fixtures::redNearGoal());
     Game game(1);
     const auto human = runCli(game, slot, "4\n1\n 4  4\t5 5  \n2\n6\n");
     CHECK(human.find("R3  4 点  (4,4) -> (5,5)") != std::string::npos);
     CHECK(human.find("红方（人类）获胜") != std::string::npos);
     CHECK(human.find("没有可继续的对局") != std::string::npos);
     CHECK(human.find("AI  B") == std::string::npos);
+    const auto finished = game.state();
+    const auto replay = runCli(game, slot, "9\n1\n2\n4\n2\n1\n3\n0\n6\n");
+    CHECK(replay.find("第 0 手 / 共 17 手") != std::string::npos);
+    CHECK(replay.find("第 16 手 / 共 17 手") != std::string::npos);
+    CHECK(replay.find("R3  4 点  (4,4) -> (5,5)") != std::string::npos);
+    CHECK(replay.find("吃己方 R4") != std::string::npos);
+    checkSameState(finished, game.state());
     CHECK(game.phase() == GamePhase::Finished);
 
-    slot.put("EINSTEIN 2 turn B red H blue C dieRoll 2\n"
-             ". . . . .\n. . . . .\n. R5 B2 . .\n. . . . .\n. . . . .\n");
+    slot.put(fixtures::history("523416", "132456", "HC", 2,
+        {1112,5554,3132,4544,2232,5453,2132,5343,3243,4443,1323,4333,2333,3534,1213,3433,1323}));
     const auto computer = runCli(game, slot, "4\n1\n6\n");
     CHECK(computer.find("AI  B2  2 点  (3,3) -> (2,3)  吃对方 R5") != std::string::npos);
     CHECK(computer.find("蓝方（AI）获胜") != std::string::npos);
@@ -1511,6 +1572,7 @@ const TestCase tests[] = {
     {"game", "ignore old AI results after pause, reload or restart", testStaleSearch},
     {"save", "save at opening and after handover, resume both players", testSaveRoundTrip},
     {"save", "keep 4, play 3 and win after load", testSavedWinningTurn},
+    {"save", "validate each position and continue history", testHistory},
     {"save", "missing and damaged files preserve the current game", testBadSaves},
     {"save", "failed write keeps previous save", testProtectOldSave},
     {"save", "two players, two computers and blue human player", testPlayerSaves},

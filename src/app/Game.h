@@ -41,6 +41,9 @@ struct TurnRecord {
     std::optional<Side> winner;
 };
 
+// 读档校验和复盘共用同一套走法还原逻辑。
+std::optional<TurnRecord> matchMove(const GameState& from, const Board& target);
+
 struct TurnResult {
     TurnError error;
     rules::MoveError moveError = rules::MoveError::None;
@@ -63,6 +66,12 @@ public:
 
     GamePhase phase() const { return phase_; }
     const GameState& state() const { return state_; }
+    // 第 0 盘是开局，第 moveCount() 盘是当前盘。浏览不会改变对局。
+    std::size_t moveCount() const { return previous_.size(); }
+    const GameState& positionAt(std::size_t ply) const {
+        return ply == moveCount() ? state_ : previous_.at(ply);
+    }
+    std::optional<TurnRecord> recordAt(std::size_t ply) const;
     Difficulty difficulty() const { return difficulty_; }
     void setDifficulty(Difficulty difficulty);
 
@@ -81,6 +90,7 @@ private:
     TurnResult makeMove(Move move);
 
     GameState state_;
+    save::History previous_;
     GamePhase phase_ = GamePhase::NotStarted;
     std::mt19937 random_;
     // 难度是本次运行的偏好。简单模式选步不消耗布阵和骰子的随机序列。

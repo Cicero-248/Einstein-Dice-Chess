@@ -28,7 +28,7 @@ Push-Location $stage
 try {
     & $Compiler -V2 "-DSIZE_KB=$size" Installer.nsi
     if ($LASTEXITCODE) {throw 'NSIS build failed'}
-    $setup = Get-Item 'Einstein-Dice-Chess-1.0.0-Windows-x64.exe'
+    $setup = Get-Item 'Einstein-Dice-Chess-1.1.0-Windows-x64.exe'
     Copy-Item $setup.FullName -Destination $buildPath
     ((Get-FileHash $setup.FullName).Hash.ToLowerInvariant() + '  ' + $setup.Name) | Set-Content "$buildPath/SHA256SUMS.txt" -Encoding ascii
     Write-Output "Installer: $buildPath/$($setup.Name)"

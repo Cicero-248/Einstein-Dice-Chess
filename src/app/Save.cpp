@@ -1,4 +1,5 @@
 #include "Save.h"
+#include "Game.h"
 
 #include "core/Rules.h"
 
@@ -55,6 +56,33 @@ bool canContinue(const GameState& state) {
     return rules::isPlayablePosition(state.board);
 }
 
+// 初始双方到各自目标角的曼哈顿距离之和为 80。每步至少减少 1，吃子只会进一步减少。
+constexpr std::size_t maxPositions = 81;
+
+bool validHistory(const History& previous, const GameState& current) {
+    if (previous.size() >= maxPositions) return false;
+    const auto& first = previous.empty() ? current : previous.front();
+    if (first.turn != Side::Red || !canContinue(first)) return false;
+    for (Side side : {Side::Red, Side::Blue}) {
+        for (auto pos : startingSquares(side)) {
+            const auto& piece = first.board.at(pos);
+            if (!piece || piece->side != side) return false;
+        }
+    }
+
+    for (std::size_t i = 0; i < previous.size(); ++i) {
+        const auto& from = previous[i];
+        const auto& next = i + 1 == previous.size() ? current : previous[i + 1];
+        if (!canContinue(next) || next.turn != opponent(from.turn)
+            || from.players.red != next.players.red || from.players.blue != next.players.blue)
+            return false;
+
+        const auto record = matchMove(from, next.board);
+        if (!record || record->winner) return false;
+    }
+    return true;
+}
+
 char sideCode(Side side) {
     return side == Side::Red ? 'R' : 'B';
 }
@@ -71,7 +99,6 @@ bool readSide(const std::string& text, Side& side) {
 }
 
 void writeState(std::ostream& out, const GameState& state) {
-    out << "EINSTEIN 2\n";
     out << "turn " << sideCode(state.turn) << '\n';
     out << "red " << controllerCode(state.players.red) << '\n';
     out << "blue " << controllerCode(state.players.blue) << '\n';
@@ -93,12 +120,6 @@ void writeState(std::ostream& out, const GameState& state) {
 Error readState(std::istream& in, GameState& state) {
     std::string key;
     std::string value;
-    if (!(in >> key >> value) || key != "EINSTEIN") {
-        return Error::InvalidFormat;
-    }
-    if (value != "2") {
-        return Error::UnsupportedVersion;
-    }
     if (!(in >> key >> value) || key != "turn" || !readSide(value, state.turn)) {
         return Error::InvalidFormat;
     }
@@ -135,22 +156,32 @@ Error readState(std::istream& in, GameState& state) {
             state.board.at({x, y}) = Piece{side, value[1] - '0'};
         }
     }
-    if (in >> value) {
-        return Error::InvalidFormat;  // 第 25 格之后只允许有空白。
+    return Error::None;
+}
+
+Error readHistory(std::istream& in, History& frames) {
+    std::string key, value;
+    if (!(in >> key >> value) || key != "EINSTEIN") return Error::InvalidFormat;
+    if (value != "3") return Error::UnsupportedVersion;
+    if (!(in >> key >> value) || key != "positions" || value.size() > 2
+        || value.find_first_not_of("0123456789") != std::string::npos)
+        return Error::InvalidFormat;
+    const auto count = std::stoul(value);
+    if (!count || count > maxPositions) return Error::InvalidFormat;
+    frames.resize(count);
+    for (auto& frame : frames) {
+        const auto result = readState(in, frame);
+        if (result != Error::None) return result;
     }
-    if (!canContinue(state)) {
-        return Error::InvalidState;
-    }
+    if (in >> value) return Error::InvalidFormat;
     return Error::None;
 }
 
 }  // namespace
 
-Error write(const std::filesystem::path& path, const GameState& state) {
+Error write(const std::filesystem::path& path, const GameState& state, const History& previous) {
     if (!isSavePath(path)) return Error::InvalidFormat;
-    if (!canContinue(state)) {
-        return Error::InvalidState;
-    }
+    if (!validHistory(previous, state)) return Error::InvalidState;
 
     // 先写同目录的临时文件。写完并关闭成功后才替换旧档。
     std::filesystem::path temporary = path;
@@ -163,6 +194,8 @@ Error write(const std::filesystem::path& path, const GameState& state) {
     if (!out) {
         return Error::OpenFailed;
     }
+    out << "EINSTEIN 3\npositions " << previous.size() + 1 << '\n';
+    for (const auto& frame : previous) writeState(out, frame);
     writeState(out, state);
     out.close();
     if (out) {
@@ -175,21 +208,23 @@ Error write(const std::filesystem::path& path, const GameState& state) {
     return Error::WriteFailed;
 }
 
-Error read(const std::filesystem::path& path, GameState& state) {
+Error read(const std::filesystem::path& path, GameState& state, History& previous) {
     if (!isSavePath(path)) return Error::InvalidFormat;
-    std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        return Error::OpenFailed;
-    }
-    GameState candidate;
-    const Error result = readState(in, candidate);
-    if (in.bad()) {
-        return Error::ReadFailed;
-    }
-    if (result == Error::None) {
-        state = candidate;
-    }
-    return result;
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in) return Error::OpenFailed;
+    if (in.tellg() > 65536) return Error::InvalidFormat;
+    if (!in.seekg(0)) return Error::ReadFailed;
+    History frames;
+    const auto result = readHistory(in, frames);
+    if (in.bad()) return Error::ReadFailed;
+    if (result != Error::None) return result;
+
+    const auto current = frames.back();
+    frames.pop_back();
+    if (!validHistory(frames, current)) return Error::InvalidState;
+    previous.swap(frames);
+    state = current;
+    return Error::None;
 }
 
 }  // namespace einstein::save

@@ -22,7 +22,8 @@ private:
     void loadGame();
     void play();
     TurnResult watchComputer(bool automatic);
-    void showBoard() const;
+    void review();
+    void showBoard(const Board& board) const;
     void showTurn() const;
     void showMoves() const;
     void showRecord(const TurnRecord& record) const;

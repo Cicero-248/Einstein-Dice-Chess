@@ -50,9 +50,9 @@ const char* saveMessage(save::Error error) {
         case save::Error::OpenFailed: return "无法打开文件，请检查路径、权限或临时文件。";
         case save::Error::ReadFailed: return "读取文件失败。";
         case save::Error::WriteFailed: return "写入文件失败。";
-        case save::Error::UnsupportedVersion: return "不支持此存档版本。";
+        case save::Error::UnsupportedVersion: return "仅支持含完整历史的第 3 版存档。";
         case save::Error::InvalidFormat: return "存档格式错误或内容不完整。";
-        case save::Error::InvalidState: return "存档中的棋局或点数无效。";
+        case save::Error::InvalidState: return "开局、骰点或走棋历史不合法。";
         case save::Error::None: return "";
     }
     return "存档操作失败。";
@@ -129,12 +129,16 @@ bool Cli::menu() {
          << "  5  查看操作说明   6  退出程序\n"
          << "  7  自由布阵新局   8  AI 难度（"
          << (game_.difficulty() == Difficulty::Easy ? "简单" :
-             game_.difficulty() == Difficulty::Normal ? "普通" : "困难") << "）\n";
+             game_.difficulty() == Difficulty::Normal ? "普通" : "困难") << "）\n"
+         << "  9  棋局复盘\n";
     if (game_.phase() == GamePhase::Paused) {
         out_ << "已暂停  " << sideName(game_.state().turn) << "  " << game_.state().dieRoll
              << " 点。新局或成功读档将替换当前对局。\n";
     }
-    switch (readChoice("选择 > ", 1, 8)) {
+    switch (readChoice("选择 > ", 1, 9)) {
+        case 9:
+            review();
+            break;
         case 8: {
             const int level = readChoice("AI 难度  1 简单（随机）  2 普通（看一步）  3 困难（多步搜索）  0 返回 > ", 0, 3);
             if (level > 0)
@@ -257,8 +261,34 @@ void Cli::saveGame() {
     }
 }
 
-void Cli::showBoard() const {
-    const Board& board = game_.state().board;
+void Cli::review() {
+    if (game_.phase() == GamePhase::NotStarted) {
+        out_ << "暂无可复盘的对局。\n";
+        return;
+    }
+    std::size_t ply = 0;
+    const auto total = game_.moveCount();
+    while (true) {
+        const auto& state = game_.positionAt(ply);
+        out_ << "\n只读复盘  第 " << ply << " 手 / 共 " << total << " 手\n";
+        showBoard(state.board);
+        const auto record = game_.recordAt(ply);
+        if (record) showRecord(*record);
+        if (record && record->winner)
+            out_ << sideName(*record->winner) << "获胜\n";
+        else
+            out_ << "轮到" << sideName(state.turn) << "  " << state.dieRoll << " 点\n";
+        switch (readChoice("1 上一手  2 下一手  3 开局  4 最后一手  0 返回 > ", 0, 4)) {
+            case 1: if (ply) --ply; break;
+            case 2: if (ply < total) ++ply; break;
+            case 3: ply = 0; break;
+            case 4: ply = total; break;
+            default: return;
+        }
+    }
+}
+
+void Cli::showBoard(const Board& board) const {
     out_ << "\n       1    2    3    4    5    x\n"
          << "    +----+----+----+----+----+\n";
     for (int y = 1; y <= kBoardSize; ++y) {
@@ -339,7 +369,7 @@ void Cli::play() {
          << "    蓝方 (B)  " << controllerName(players.blue) << '\n';
     const bool watching = players.red == Controller::Computer && players.blue == Controller::Computer;
     bool automatic = false;
-    showBoard();
+    showBoard(game_.state().board);
     while (game_.phase() == GamePhase::Playing) {
         showTurn();
         const bool human = game_.state().currentController() == Controller::Human;
@@ -402,7 +432,7 @@ void Cli::play() {
             return;
         }
         showRecord(*result.record);
-        showBoard();
+        showBoard(game_.state().board);
         if (result.record->winner) {
             out_ << "\n本局结束  " << sideName(*result.record->winner)
                  << "（" << controllerName(players.forSide(*result.record->winner)) << "）获胜！\n";

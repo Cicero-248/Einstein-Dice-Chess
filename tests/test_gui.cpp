@@ -1,3 +1,4 @@
+#include "HistoryFixtures.h"
 #include "gui/Gui.h"
 #include "cli/Cli.h"
 
@@ -130,7 +131,19 @@ int main(int argc, char** argv) {
     REQUIRE(game.difficulty() == Difficulty::Normal && game.state().dieRoll == blue.dieRoll);
     click(733,650);
     REQUIRE(game.difficulty() == Difficulty::Hard);
-    click(600,510);
+    click(690,510);
+    REQUIRE(window.screen() == Screen::Review && window.reviewPly() == 0);
+    REQUIRE(game.positionAt(0).board == initial.board);
+    tile(move.from);
+    tile(move.to);
+    click(1030,570);
+    REQUIRE(window.reviewPly() == 1);
+    click(870,570);
+    REQUIRE(window.reviewPly() == 0);
+    QTest::keyClick(&window,Qt::Key_Escape);
+    REQUIRE(window.screen() == Screen::Menu && game.phase() == GamePhase::Paused);
+    REQUIRE(game.state().board == blue.board && game.state().dieRoll == blue.dieRoll);
+    click(510,510);
     REQUIRE(window.screen() == Screen::Help);
     capture("help");
     click(600,610);
@@ -160,20 +173,19 @@ int main(int argc, char** argv) {
     REQUIRE(game.state().dieRoll == blue.dieRoll && game.state().turn == Side::Blue);
 
     // 同时可选 3、6，且 6 所在格是 3 的合法目标。
-    const auto load = [&](const char* state) {
+    const auto load = [&](const std::string& state) {
         std::ofstream(path) << state;
         if (window.screen() == Screen::Play) click(1070,45);
         choose("game-1.einstein");
         click(600,445);
     };
-    load("EINSTEIN 2 turn R red H blue H dieRoll 4 "
-         ". . . . .  . R3 R6 . .  . . . . .  . . . B2 .  . . . . .");
+    load(fixtures::history("146235", "123456", "HH", 4, {1121,5545,1213,4535,3132,5453}));
     REQUIRE(game.selectableNumbers().size() == 2);
     tile({2,2});
     tile({3,2});
     REQUIRE(game.state().board.at({3,2}) == Piece{Side::Red,3} && game.state().turn == Side::Blue);
-    load("EINSTEIN 2 turn R red H blue H dieRoll 4 "
-         ". . . . .  . B3 . . .  . . . . .  . . . R3 .  . . . . .");
+    load(fixtures::history("123456", "123456", "HH", 4,
+                           {1324,5342,3142,3524,1112,5554,1222,5444,2122,4544,4243,2423,4344,2322}));
     tile({4,4});
     capture("goal");
     tile({5,5});
@@ -182,12 +194,24 @@ int main(int argc, char** argv) {
     REQUIRE(window.screen() == Screen::Result);
     capture("victory");
     click(600,629);
-    REQUIRE(window.screen() == Screen::Review);
+    REQUIRE(window.screen() == Screen::Review && window.reviewPly() == 0);
+    REQUIRE(game.moveCount() == 15);
+    QTest::keyClick(&window,Qt::Key_Left);
+    REQUIRE(window.reviewPly() == 0);
+    QTest::keyClick(&window,Qt::Key_Right);
+    REQUIRE(window.reviewPly() == 1);
+    capture("review");
+    QTest::keyClick(&window,Qt::Key_End);
+    click(1030,570);
+    REQUIRE(window.reviewPly() == 15 && game.recordAt(15)->winner == Side::Red);
+    QTest::keyClick(&window,Qt::Key_Home);
+    REQUIRE(window.reviewPly() == 0 && game.phase() == GamePhase::Finished);
     click(1030,44);
+    REQUIRE(window.screen() == Screen::Result);
     click(702,560);
     REQUIRE(game.state().turn == Side::Red && game.phase() == GamePhase::Playing);
-    load("EINSTEIN 2 turn B red H blue C dieRoll 5 "
-         ". . . . .  . B5 . . .  . . . . .  . . . R4 .  . . . . .");
+    load(fixtures::history("123654", "523416", "HC", 5,
+                           {1112,3524,1324,4544,2122,5554,1222,5453,2232,5342,3132,4232,2434,3222,3444}));
     QTest::qWait(1900);
     REQUIRE(game.state().turn == Side::Blue && window.screen() == Screen::Result);
     if (qEnvironmentVariableIsSet("EINSTEIN_PREVIEW")) {

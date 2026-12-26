@@ -19,7 +19,7 @@ std::optional<Position> squareAt(QPointF point);
 enum class Screen { Intro, Home, Setup, Arrange, Play, Menu, Help, Result, Review };
 enum class Action {
     None, New, Start, RedHuman, RedAI, BlueHuman, BlueAI, Free, Random, Confirm, Reset, Back, Home,
-    Easy, Normal, Hard, Save, Load, Resume, Menu, Help, Quit, Auto, Step, Again, Review, Result
+    Easy, Normal, Hard, Save, Load, Resume, Menu, Help, Quit, Auto, Step, Again, Review, First, Previous, Next, Latest
 };
 enum class Style { Gold, Outline, Text, Choice, Chosen };
 enum class Symbol { None, Menu, Help, Save, Play, Pause, Folder, Close, Exit, Plus, Next, Arrow };
@@ -35,6 +35,7 @@ struct Button {
 class Gui : public QWidget {
 public:
     explicit Gui(Game& game, std::filesystem::path directory = ".");
+    std::size_t reviewPly() const { return reviewPly_; }
     Screen screen() const { return screen_; }
     std::optional<Position> selected() const { return selected_; }
 
@@ -66,6 +67,7 @@ private:
 
     void drawHome(QPainter& p);
     void drawBoard(QPainter& p);
+    void drawReview(QPainter& p);
     void drawPanel(QPainter& p);
     void drawDialog(QPainter& p);
     void drawResult(QPainter& p);
@@ -75,6 +77,7 @@ private:
     std::filesystem::path directory_;
     Art art_;
     Screen screen_ = Screen::Intro;
+    std::size_t reviewPly_ = 0;
     Screen back_ = Screen::Home;
     Players players_;
     Formation setupFormation_ = Formation::Random;

@@ -105,7 +105,9 @@ void Gui::drawBoard(QPainter& p) {
                 preview.at(cells[i]) = Piece{arranging_, order[i]};
         }
     }
-    const auto& board = arranging ? preview : game_.state().board;
+    const bool reviewing = screen_ == Screen::Review;
+    const auto& board = arranging ? preview :
+        (reviewing ? game_.positionAt(reviewPly_).board : game_.state().board);
     const double pulse = 0.5+0.5*std::sin(double(clock_.elapsed())/290.0);
     const auto hover = squareAt(pointer_);
     const bool interactive = screen_ == Screen::Play && !moving();
@@ -142,8 +144,9 @@ void Gui::drawBoard(QPainter& p) {
             if (!preview.at(cells[i])) diamond(p,box.center(),6,QColor("#006451"));
         }
     }
-    if (!arranging && last_) {
-        const auto move = last_->move;
+    const auto shown = reviewing ? game_.recordAt(reviewPly_) : last_;
+    if (!arranging && shown) {
+        const auto move = shown->move;
         for (Position pos : {move.from,move.to}) {
             p.fillRect(square(pos).adjusted(1,1,-1,-1),QColor(229,175,63,62));
         }
@@ -153,6 +156,12 @@ void Gui::drawBoard(QPainter& p) {
             art_.piece(p,square(move.to).center(),84*(1-progress*0.3),*last_->captured);
             p.restore();
         }
+    }
+    if (reviewing && shown) {
+        p.setPen(QPen(gold,4));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(square(shown->move.to).adjusted(4,4,-4,-4));
+        diamond(p,square(shown->move.from).center(),12,ink);
     }
     for (int y=1; y<=kBoardSize; ++y) {
         for (int x=1; x<=kBoardSize; ++x) {
@@ -216,7 +225,46 @@ void Gui::drawBoard(QPainter& p) {
     }
 }
 
+void Gui::drawReview(QPainter& p) {
+    const auto total = game_.moveCount();
+    const auto& state = game_.positionAt(reviewPly_);
+    const auto record = game_.recordAt(reviewPly_);
+    const auto side = record ? record->piece.side : state.turn;
+    const auto roll = record ? record->dieRoll : state.dieRoll;
+    frame(p,{758,100,384,648});
+    label(p,{778,122,344,58},"棋局复盘",song(34),ivory);
+    label(p,{778,184,344,36},QString("第 %1 手   /   共 %2 手").arg(reviewPly_).arg(total),gui::font(18),gold);
+    p.fillRect(QRectF(806,236,288,4),alpha(gold,55));
+    if (total) {
+        const auto fraction = static_cast<double>(reviewPly_) / static_cast<double>(total);
+        p.fillRect(QRectF(806,236,288*fraction,4),gold);
+    }
+    die(p,{875,315},78,roll);
+    if (record) art_.piece(p,{1025,315},78,record->piece);
+    else crown(p,{1025,315},52,enamel(side));
+    label(p,{778,366,344,40},QString("%1   ·   %2   ·   %3 点")
+          .arg(name(side),player(state.players.forSide(side))).arg(roll),gui::font(19,true),ivory);
+    label(p,{778,408,344,46},record ? coords(*record) : "初始布阵",gui::font(22),gold);
+    QString detail;
+    if (!record) detail = "红方先手";
+    if (record && record->captured) {
+        const auto piece = *record->captured;
+        detail = QString("吃掉%1 %2 号").arg(name(piece.side)).arg(piece.number);
+    }
+    if (record && record->winner) {
+        if (!detail.isEmpty()) detail += "   ·   ";
+        detail += name(*record->winner)+"获胜";
+    } else if (detail.isEmpty()) {
+        detail = QString("%1%2行动   ·   %3 点")
+            .arg(reviewPly_ == total ? "当前由" : "下一手由",name(state.turn)).arg(state.dieRoll);
+    }
+    label(p,{774,459,352,36},detail,gui::font(17),ivory);
+    divider(p,{950,519},300);
+    label(p,{778,681,344,38},"只读复盘   ·   左右方向键切换",gui::font(16),muted);
+}
+
 void Gui::drawPanel(QPainter& p) {
+    if (screen_ == Screen::Review) return drawReview(p);
     if (screen_ == Screen::Arrange) {
         frame(p,{758,100,384,648});
         const auto& order = draft_.forSide(arranging_);
@@ -440,6 +488,11 @@ std::vector<Button> Gui::buttons() const {
             {{439,560,154,50},A::Home,"回到首页",S::Text},
             {{607,560,154,50},A::Quit,"退出游戏",S::Text,I::Exit}
         };
+        if (game_.phase() == GamePhase::Paused || game_.phase() == GamePhase::Finished) {
+            for (auto& button : menu)
+                if (button.action == A::Help) button.area.setWidth(154);
+            menu.push_back({{606,486,154,53},A::Review,"棋局复盘",S::Outline});
+        }
         addDifficulty(menu,520,628);
         return menu;
     }
@@ -464,9 +517,13 @@ std::vector<Button> Gui::buttons() const {
     case Screen::Result:
         return {{{398,537,192,57},A::Home,"回到首页",S::Outline},
                 {{610,537,192,57},A::Again,"再来一局",S::Gold,I::Play},
-                {{500,607,200,45},A::Review,"查看终局棋盘",S::Text}};
+                {{500,607,200,45},A::Review,"棋局复盘",S::Text}};
     case Screen::Review:
-        return {{{980,26,162,46},A::Result,"返回结算",S::Outline}};
+        return {{{980,26,162,46},A::Back,back_ == Screen::Result ? "返回结算" : "返回菜单",S::Outline},
+                {{795,544,148,52},A::Previous,"上一手",S::Outline},
+                {{957,544,148,52},A::Next,"下一手",S::Gold},
+                {{795,611,148,46},A::First,"开局",S::Text},
+                {{957,611,148,46},A::Latest,game_.phase() == GamePhase::Finished ? "终局" : "当前局面",S::Text}};
     case Screen::Intro: return {};
     }
     return {};

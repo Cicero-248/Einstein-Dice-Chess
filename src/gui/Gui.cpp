@@ -48,7 +48,7 @@ bool Gui::watching() const {
 }
 
 bool Gui::moving() const {
-    return screen_ != Screen::Arrange && last_ && clock_.elapsed()-moveAt_ < 290;
+    return screen_ == Screen::Play && last_ && clock_.elapsed()-moveAt_ < 290;
 }
 
 bool Gui::source(Position pos) const {
@@ -180,6 +180,10 @@ void Gui::act(Action action) {
             notice("已读档，保留原回合与骰点");
         } else if (error == save::Error::OpenFailed) {
             notice("未找到或无法打开所选存档");
+        } else if (error == save::Error::UnsupportedVersion) {
+            notice("仅支持含完整历史的第 3 版存档");
+        } else if (error == save::Error::InvalidState) {
+            notice("开局、骰点或走棋历史不合法");
         } else {
             notice("存档无效或不完整，无法读取");
         }
@@ -227,8 +231,19 @@ void Gui::act(Action action) {
     case Action::Step:
         if (!moving() && !automatic_) computerMove();
         break;
-    case Action::Review: showScreen(Screen::Review); break;
-    case Action::Result: showScreen(Screen::Result); break;
+    case Action::Review:
+        back_ = screen_;
+        reviewPly_ = 0;
+        showScreen(Screen::Review);
+        break;
+    case Action::First: reviewPly_ = 0; break;
+    case Action::Previous:
+        if (reviewPly_) --reviewPly_;
+        break;
+    case Action::Next:
+        if (reviewPly_ < game_.moveCount()) ++reviewPly_;
+        break;
+    case Action::Latest: reviewPly_ = game_.moveCount(); break;
     case Action::Quit: close(); break;
     case Action::None: return;
     }
@@ -478,9 +493,13 @@ void Gui::keyPressEvent(QKeyEvent* event) {
         update();
     } else if (key == Qt::Key_Escape) {
         if (screen_ == Screen::Play || screen_ == Screen::Home) act(Action::Menu);
-        else if (screen_ == Screen::Review) act(Action::Result);
         else if (screen_ == Screen::Result) act(Action::Home);
         else act(Action::Back);
+    } else if (screen_ == Screen::Review) {
+        if (key == Qt::Key_Left) act(Action::Previous);
+        if (key == Qt::Key_Right) act(Action::Next);
+        if (key == Qt::Key_Home) act(Action::First);
+        if (key == Qt::Key_End) act(Action::Latest);
     } else if (screen_ == Screen::Play && game_.phase() == GamePhase::Playing) {
         if (key == Qt::Key_P) act(Action::Menu);
         if (key == Qt::Key_S) act(Action::Save);

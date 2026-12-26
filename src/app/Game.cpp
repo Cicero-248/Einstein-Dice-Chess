@@ -41,6 +41,22 @@ bool validOrder(const Order& order) {
     return std::is_permutation(order.begin(), order.end(), initialOrder.begin());
 }
 
+std::optional<TurnRecord> matchMove(const GameState& from, const Board& target) {
+    for (auto move : rules::legalMoves(from.board, from.turn, from.dieRoll)) {
+        auto board = from.board;
+        const auto result = rules::applyMove(board, from.turn, from.dieRoll, move);
+        if (result.ok() && board == target) {
+            return TurnRecord{*board.at(move.to), from.dieRoll, move, result.captured, result.winner};
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<TurnRecord> Game::recordAt(std::size_t ply) const {
+    if (!ply || ply > moveCount()) return std::nullopt;
+    return matchMove(positionAt(ply - 1), positionAt(ply).board);
+}
+
 Game::Game() : Game(std::random_device{}()) {}
 
 Game::Game(unsigned seed) : random_(seed), moveRandom_(seed ^ 0x9e3779b9u) {}
@@ -61,6 +77,7 @@ bool Game::startNewGame(Players players, Formation formation, Layout layout) {
     for (Side side : {Side::Red, Side::Blue}) {
         if (!randomize(side) && !validOrder(layout.forSide(side))) return false;
     }
+    previous_.clear();
     state_ = GameState{};
     for (Side side : {Side::Red, Side::Blue}) {
         const bool shuffle = randomize(side);
@@ -106,11 +123,11 @@ save::Error Game::saveTo(const std::filesystem::path& path) const {
     if (phase_ != GamePhase::Playing && phase_ != GamePhase::Paused) {
         return save::Error::NoActiveGame;
     }
-    return save::write(path, state_);
+    return save::write(path, state_, previous_);
 }
 
 save::Error Game::loadFrom(const std::filesystem::path& path) {
-    const auto error = save::read(path, state_);
+    const auto error = save::read(path, state_, previous_);
     if (error == save::Error::None) {
         phase_ = GamePhase::Playing;
         ++revision_;
@@ -204,11 +221,13 @@ TurnResult Game::playComputer(const std::function<bool()>& pauseRequested) {
 }
 
 TurnResult Game::makeMove(Move move) {
+    const auto before = state_;
     const auto result = rules::applyMove(state_.board, state_.turn, state_.dieRoll, move);
     if (!result.ok()) {
         return {TurnError::IllegalMove, result.error};
     }
 
+    previous_.push_back(before);
     // 成功后棋子已在终点。先保留本手信息，再决定是否换手。
     const TurnRecord record{*state_.board.at(move.to), state_.dieRoll, move,
                             result.captured, result.winner};
