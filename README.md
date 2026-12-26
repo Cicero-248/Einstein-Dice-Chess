@@ -6,7 +6,7 @@
 
 从 [Releases](https://github.com/Cicero-248/Einstein-Dice-Chess/releases/latest) 下载 Windows x64 安装程序。安装包内含运行库，无需另装 Qt 或编译器。安装程序未进行代码签名，可用 PowerShell 的 Get-FileHash 命令对照同一版本的 SHA256SUMS.txt。
 
-安装到当前用户的 %LOCALAPPDATA%\Programs\EinsteinDiceChess。桌面快捷方式启动图形版，开始菜单提供图形版和终端版。快捷方式的工作目录是“文档”下的 Einstein Dice Chess 文件夹。可在 Windows 设置的“已安装的应用”中卸载，已有存档会保留。升级或卸载前请关闭游戏。
+点击“下一步”进入安装位置页面，选择“浏览”或直接输入路径。默认安装到 %LOCALAPPDATA%\Programs\EinsteinDiceChess。首次安装请选择当前用户可写的新文件夹或空文件夹。升级时会自动沿用原路径，如需更换位置，请先卸载旧版。桌面快捷方式启动图形版，开始菜单提供图形版和终端版。快捷方式的工作目录是“文档”下的 Einstein Dice Chess 文件夹。可在 Windows 设置的“已安装的应用”中卸载，已有存档会保留。升级或卸载前请关闭游戏。
 
 ## 从源码编译与运行
 
