@@ -1,0 +1,10 @@
+# 生成供平台使用的单文件源码。按依赖顺序拼接，去掉项目内部的头文件引用。
+include("${CMAKE_CURRENT_LIST_DIR}/CoreSources.cmake")
+set(combined "// Generated from src/core and src/bot. Edit the original files.\n")
+foreach(file IN ITEMS ${EINSTEIN_CORE_SOURCES} src/bot/main.cpp)
+    file(READ "${CMAKE_CURRENT_LIST_DIR}/../${file}" source)
+    string(REPLACE "#pragma once" "" source "${source}")
+    string(REGEX REPLACE "#include \"(core/)?[A-Za-z0-9_]+\\.h\"" "" source "${source}")
+    string(APPEND combined "\n// ----- ${file} -----\n${source}\n")
+endforeach()
+file(WRITE "${OUTPUT}" "${combined}")

@@ -1,0 +1,10 @@
+/build/
+/out/
+*.einstein
+*.einstein.tmp
+*.sav
+*.exe
+*.dll
+*.docx
+/.vs/
+/.idea/
